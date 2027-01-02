@@ -637,6 +637,17 @@ function formatTanggalIndonesia(dateStr) {
   return `${day} ${APP_CONFIG.monthsId[monthIdx]} ${year}`;
 }
 
+function getLastDayOfMonthIso(ymStr) {
+  if (!ymStr || !/^\d{4}-\d{2}$/.test(String(ymStr).trim())) return "";
+  const [y, m] = String(ymStr).trim().split("-").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) return "";
+  const lastDate = new Date(y, m, 0);
+  const yy = lastDate.getFullYear();
+  const mm = String(lastDate.getMonth() + 1).padStart(2, "0");
+  const dd = String(lastDate.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
 function formatTempatTanggalLahir(place, dateStr) {
   const p = (place || "Cirebon").trim();
   const d = formatTanggalIndonesia(dateStr);
@@ -1490,7 +1501,7 @@ export default function App() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
-  const [loginRoleFilter, setLoginRoleFilter] = useState("semua");
+  const [loginRoleFilter, setLoginRoleFilter] = useState("admin");
   const [loginError, setLoginError] = useState("");
 
   // Laporan & Cetak State
@@ -2135,7 +2146,7 @@ export default function App() {
       (u) =>
         u.username.toLowerCase() === username.trim().toLowerCase() &&
         u.password === password &&
-        (loginRoleFilter === "semua" || u.role === loginRoleFilter)
+        u.role === loginRoleFilter
     );
     if (!found) {
       setLoginError("Username, password, atau pilihan peran tidak sesuai.");
@@ -2469,10 +2480,45 @@ export default function App() {
     const matched = (db.users || []).find(
       (u) => (u.classAssigned || "").trim().toLowerCase() === reportClass.trim().toLowerCase()
     );
-    return matched
-      ? { name: matched.name, nip: matched.nip || "", signature: matched.signature || "", roleLabel: `Wali Kelas ${reportClass}` }
-      : { name: currentUser?.name || "Wali Kelas", nip: currentUser?.nip || "", signature: currentUser?.signature || "", roleLabel: `Wali Kelas ${reportClass}` };
+    if (matched) {
+      return {
+        name: matched.name,
+        nip: matched.nip || "",
+        signature: matched.signature || "",
+        roleLabel: `Wali ${reportClass}`,
+      };
+    }
+    return {
+      name: currentUser?.name || db.school.operator || "Wali Kelas",
+      nip: currentUser?.nip || "",
+      signature: currentUser?.signature || "",
+      roleLabel: `Wali ${reportClass}`,
+    };
   }, [reportClass, db.users, db.school.operator, currentUser]);
+
+  // Titi mangsa otomatis: akhir bulan jika bulan dipilih, atau akhir bulan terakhir semester jika per semester
+  const reportTitiMangsaIso = useMemo(() => {
+    if (reportMonth !== "Semua") {
+      const endOfMonth = getLastDayOfMonthIso(reportMonth);
+      if (endOfMonth) return endOfMonth;
+    }
+    const [yearPart, semPart] = String(selectedPeriod || APP_CONFIG.defaultPeriod).split("-");
+    const [y1, y2] = String(yearPart || "2026/2027").split("/");
+    const lastYm = semPart === "Genap" ? `${y2}-06` : `${y1}-12`;
+    const endOfSemester = getLastDayOfMonthIso(lastYm);
+    if (endOfSemester) return endOfSemester;
+
+    const now = new Date();
+    const yy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    return `${yy}-${mm}-${dd}`;
+  }, [reportMonth, selectedPeriod]);
+
+  const reportTitiMangsaLabel = useMemo(
+    () => `Mundu, ${formatTanggalIndonesia(reportTitiMangsaIso)}`,
+    [reportTitiMangsaIso]
+  );
 
   /* ------------------------------------------------------------------------
    * Ekspor / Impor Excel & Backup .xsp
@@ -2624,7 +2670,7 @@ export default function App() {
       rows,
       signLeft: { name: db.school.principal, nip: db.school.principalNip },
       signRight: {
-        placeDate: `Mundu, ${formatTanggalIndonesia("2026-12-30")}`,
+        placeDate: reportTitiMangsaLabel,
         roleLabel: reportHomeroomTeacher.roleLabel,
         name: reportHomeroomTeacher.name,
         nip: reportHomeroomTeacher.nip,
@@ -2668,7 +2714,7 @@ export default function App() {
       chartRows,
       signLeft: { name: db.school.principal, nip: db.school.principalNip },
       signRight: {
-        placeDate: `Mundu, ${formatTanggalIndonesia("2026-12-30")}`,
+        placeDate: reportTitiMangsaLabel,
         roleLabel: reportHomeroomTeacher.roleLabel,
         name: reportHomeroomTeacher.name,
         nip: reportHomeroomTeacher.nip,
@@ -3117,7 +3163,6 @@ export default function App() {
                     onChange={(e) => setLoginRoleFilter(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold"
                   >
-                    <option value="semua">Semua Peran</option>
                     <option value="admin">Admin / Operator Sekolah</option>
                     <option value="kepsek">Kepala Sekolah</option>
                     <option value="guru">Guru Kelas / Wali Kelas / Mapel</option>
@@ -3657,6 +3702,21 @@ export default function App() {
                   </button>
                 </div>
                 <select
+                  value={selectedPeriod}
+                  onChange={(e) => {
+                    setSelectedPeriod(e.target.value);
+                    setReportMonth("Semua");
+                  }}
+                  title="Pilih Semester / Tahun Ajaran"
+                  className="px-3 py-1.5 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-900 text-xs font-semibold"
+                >
+                  {db.academicPeriods.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.year} • {p.semester} {p.active ? "(Aktif)" : "(Berlalu)"}
+                    </option>
+                  ))}
+                </select>
+                <select
                   value={reportClass}
                   onChange={(e) => setReportClass(e.target.value)}
                   className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
@@ -3871,7 +3931,7 @@ export default function App() {
                   <p>NIP. {db.school.principalNip}</p>
                 </div>
                 <div className="text-center">
-                  <p>Mundu, {formatTanggalIndonesia("2026-12-30")}</p>
+                  <p>{reportTitiMangsaLabel}</p>
                   <p className="font-semibold">{reportHomeroomTeacher.roleLabel}</p>
                   <div className="h-20 flex items-center justify-center">
                     {reportHomeroomTeacher.signature && (
@@ -4236,20 +4296,37 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         const operatorName = String(schoolDraft.operator || "").trim();
+                        const principalName = String(schoolDraft.principal || "").trim();
+                        const principalNip = String(schoolDraft.principalNip || "").trim();
                         setDb((prev) => ({
                           ...prev,
                           school: schoolDraft,
-                          users: operatorName
-                            ? prev.users.map((u) =>
-                                u.role === "admin" ? { ...u, name: operatorName } : u
-                              )
-                            : prev.users,
+                          users: prev.users.map((u) => {
+                            if (u.role === "admin" && operatorName) {
+                              return { ...u, name: operatorName };
+                            }
+                            if (u.role === "kepsek" && principalName) {
+                              return {
+                                ...u,
+                                name: principalName,
+                                nip: principalNip || u.nip,
+                              };
+                            }
+                            return u;
+                          }),
                         }));
                         if (operatorName && currentUser?.role === "admin") {
                           setCurrentUser((prev) => ({ ...prev, name: operatorName }));
                         }
+                        if (principalName && currentUser?.role === "kepsek") {
+                          setCurrentUser((prev) => ({
+                            ...prev,
+                            name: principalName,
+                            nip: principalNip || prev.nip,
+                          }));
+                        }
                         setSchoolEditMode(false);
-                        showToast("Profil disimpan & nama Operator Sekolah disinkronkan.", "success");
+                        showToast("Profil disimpan & nama Kepala Sekolah / Operator disinkronkan.", "success");
                       }}
                       className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-bold"
                     >
