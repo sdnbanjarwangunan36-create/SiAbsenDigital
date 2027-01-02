@@ -1026,7 +1026,7 @@ function downloadStyledReportExcel({
       </Row>
       <Row ss:Height="18">
         <Cell ss:MergeAcross="${Math.max(0, leftColSpan - 1)}" ss:StyleID="SignText"><Data ss:Type="String">Kepala Sekolah</Data></Cell>
-        <Cell ss:Index="${rightStartIdx}" ss:MergeAcross="${Math.max(0, rightColSpan - 1)}" ss:StyleID="SignText"><Data ss:Type="String">${escapeExcelXml(signRight?.roleLabel || "")}</Data></Cell>
+        <Cell ss:Index="${rightStartIdx}" ss:MergeAcross="${Math.max(0, rightColSpan - 1)}" ss:StyleID="SignText"><Data ss:Type="String">${escapeExcelXml(signRight?.roleLabel || "Wali Kelas")}</Data></Cell>
       </Row>
       <Row ss:Height="44" />
       <Row ss:Height="18">
@@ -1034,8 +1034,8 @@ function downloadStyledReportExcel({
         <Cell ss:Index="${rightStartIdx}" ss:MergeAcross="${Math.max(0, rightColSpan - 1)}" ss:StyleID="SignName"><Data ss:Type="String">${escapeExcelXml(signRight?.name || "")}</Data></Cell>
       </Row>
       <Row ss:Height="18">
-        <Cell ss:MergeAcross="${Math.max(0, leftColSpan - 1)}" ss:StyleID="SignText"><Data ss:Type="String">${escapeExcelXml(signLeft?.nip ? `NIP. ${signLeft.nip}` : "")}</Data></Cell>
-        <Cell ss:Index="${rightStartIdx}" ss:MergeAcross="${Math.max(0, rightColSpan - 1)}" ss:StyleID="SignText"><Data ss:Type="String">${escapeExcelXml(signRight?.nip ? `NIP. ${signRight.nip}` : "")}</Data></Cell>
+        <Cell ss:MergeAcross="${Math.max(0, leftColSpan - 1)}" ss:StyleID="SignText"><Data ss:Type="String">${signLeft?.nip ? `NIP. ${escapeExcelXml(signLeft.nip)}` : ""}</Data></Cell>
+        <Cell ss:Index="${rightStartIdx}" ss:MergeAcross="${Math.max(0, rightColSpan - 1)}" ss:StyleID="SignText"><Data ss:Type="String">${signRight?.nip ? `NIP. ${escapeExcelXml(signRight.nip)}` : ""}</Data></Cell>
       </Row>
     </Table>
   </Worksheet>
@@ -1050,21 +1050,49 @@ function downloadStyledReportExcel({
   URL.revokeObjectURL(url);
 }
 
-function playBeep(type = "success") {
+let sharedAudioCtx = null;
+
+function getSharedAudioContext() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type === "success" ? "sine" : "sawtooth";
-    osc.frequency.setValueAtTime(type === "success" ? 880 : 320, ctx.currentTime);
-    gain.gain.setValueAtTime(0.14, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.22);
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx) {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === "suspended") {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function playBeep(type = "success") {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+
+    const triggerTone = () => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type === "success" ? "sine" : "sawtooth";
+      osc.frequency.setValueAtTime(type === "success" ? 1046 : 320, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.28, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (type === "success" ? 0.18 : 0.3));
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + (type === "success" ? 0.2 : 0.32));
+    };
+
+    if (ctx.state === "suspended") {
+      ctx.resume().then(triggerTone).catch(() => {});
+    } else {
+      triggerTone();
+    }
   } catch {
     // Abaikan pembatasan audio browser
   }
@@ -1474,6 +1502,7 @@ export default function App() {
 
   // Dashboard & Grafik State
   const [dashboardDateFilter, setDashboardDateFilter] = useState("Semua");
+  const [dashboardMonthFilter, setDashboardMonthFilter] = useState("Semua");
   const [chartScope, setChartScope] = useState("hari");
   const [chartClassFilter, setChartClassFilter] = useState("Kelas 1A");
   const [chartSemesterFilter, setChartSemesterFilter] = useState("Ganjil");
@@ -1598,7 +1627,6 @@ export default function App() {
       setScanGuideNote(`Kode terbaca "${raw}" belum terdaftar di data siswa. Cek NISN/RFID atau input manual.`);
       if (soundEnabled) {
         playBeep("error");
-        speakIndonesian("Maaf, kartu siswa belum terdaftar di sistem.");
       }
       setLastTapResult({
         ok: false,
@@ -1676,6 +1704,7 @@ export default function App() {
   };
 
   const startCamera = async ({ deviceId = null, facing = null } = {}) => {
+    getSharedAudioContext();
     setCameraError("");
     setScanGuideNote("");
     setFramesScannedCount(0);
@@ -1807,7 +1836,7 @@ export default function App() {
                  min-height: 280mm !important;
                  display: grid !important;
                  grid-template-columns: repeat(3, 54mm) !important;
-                 grid-template-rows: repeat(3, 85.6mm) !important;
+                 grid-template-rows: repeat(3, 86mm) !important;
                  gap: 4mm 6mm !important;
                  justify-content: center !important;
                  align-content: center !important;
@@ -1822,7 +1851,7 @@ export default function App() {
                }
                .a4-card-sheet > div {
                  width: 54mm !important;
-                 height: 85.6mm !important;
+                 height: 86mm !important;
                  box-sizing: border-box !important;
                  aspect-ratio: auto !important;
                  margin: 0 !important;
@@ -1906,6 +1935,7 @@ export default function App() {
 
   const processTapAttendance = (codeOrStudentId, method = "RFID", forcedStatus = null) => {
     try {
+      if (soundEnabled) getSharedAudioContext();
       const cleaned = (codeOrStudentId || "").trim();
       if (!cleaned) {
         showToast("Masukkan NISN, RFID, atau nama siswa.", "error");
@@ -1915,7 +1945,6 @@ export default function App() {
       if (!student) {
         if (soundEnabled) {
           playBeep("error");
-          speakIndonesian("Maaf, data siswa tidak ditemukan.");
         }
         setLastTapResult({
           ok: false,
@@ -1946,9 +1975,6 @@ export default function App() {
           const msg = `Belum waktunya pulang. ${student.name} (${schedule.group}) baru dapat absen pulang pukul ${jamPulangWib} WIB.`;
           if (soundEnabled) {
             playBeep("error");
-            speakIndonesian(
-              `Maaf, ${student.name}, belum waktunya scan pulang. Jam pulang dimulai pukul ${jamPulangWib.replace(".", " lewat ")}`
-            );
           }
           setLastTapResult({ ok: false, mode: "pulang", message: msg, time: timeStr });
           setScanInput("");
@@ -1961,9 +1987,6 @@ export default function App() {
           const msg = `Absensi pulang ditolak. ${student.name} melewati batas maksimal scan pulang pukul ${jamPulangMaxWib} WIB.`;
           if (soundEnabled) {
             playBeep("error");
-            speakIndonesian(
-              `Maaf, ${student.name}, absensi pulang ditolak karena melewati batas maksimal pukul ${jamPulangMaxWib.replace(".", " lewat ")}`
-            );
           }
           setLastTapResult({ ok: false, mode: "pulang", message: msg, time: timeStr });
           setScanInput("");
@@ -1983,9 +2006,6 @@ export default function App() {
           }));
           if (soundEnabled) {
             playBeep("success");
-            speakIndonesian(
-              `Terima kasih, ${student.name}, scan pulang berhasil tercatat pukul ${jamWib.replace(".", " lewat ")}`
-            );
           }
           setLastTapResult({
             ok: true,
@@ -2012,9 +2032,6 @@ export default function App() {
           setDb((prev) => ({ ...prev, attendance: [newRecord, ...prev.attendance] }));
           if (soundEnabled) {
             playBeep("success");
-            speakIndonesian(
-              `Terima kasih, ${student.name}, scan pulang berhasil tercatat pukul ${jamWib.replace(".", " lewat ")}`
-            );
           }
           setLastTapResult({
             ok: true,
@@ -2035,9 +2052,6 @@ export default function App() {
         const msg = `Absensi masuk ditolak. ${student.name} melewati batas toleransi masuk pukul ${batasWib} WIB.`;
         if (soundEnabled) {
           playBeep("error");
-          speakIndonesian(
-            `Maaf, ${student.name}, absensi masuk ditolak karena melewati batas toleransi pukul ${batasWib.replace(".", " lewat ")}`
-          );
         }
         setLastTapResult({ ok: false, mode: "masuk", message: msg, time: timeStr });
         setScanInput("");
@@ -2088,9 +2102,6 @@ export default function App() {
       }
       if (soundEnabled) {
         playBeep("success");
-        speakIndonesian(
-          `Terima kasih, ${student.name}, scan masuk berhasil tercatat ${status} pukul ${jamWib.replace(".", " lewat ")}`
-        );
       }
       setLastTapResult({ ok: true, mode: "masuk", student, status, time: timeStr, method });
       setScanInput("");
@@ -2183,30 +2194,103 @@ export default function App() {
 
   const scopedStudentIds = useMemo(() => new Set(scopedStudents.map((s) => s.id)), [scopedStudents]);
 
-  const uniqueDatesInPeriod = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          db.attendance
-            .filter((a) => a.period === selectedPeriod && scopedStudentIds.has(a.studentId))
-            .map((a) => a.date)
-            .filter(Boolean)
-        )
-      )
-        .sort()
-        .reverse(),
-    [db.attendance, selectedPeriod, scopedStudentIds]
-  );
+  const uniqueDatesInPeriod = useMemo(() => {
+    const dateSet = new Set(
+      db.attendance
+        .filter((a) => a.period === selectedPeriod && scopedStudentIds.has(a.studentId))
+        .map((a) => a.date)
+        .filter(Boolean)
+    );
+
+    // Tambahkan tanggal harian hanya untuk semester yang sedang dipilih/aktif
+    // (Ganjil: Juli–Desember, Genap: Januari–Juni)
+    const [yearPart, semPart] = String(selectedPeriod || APP_CONFIG.defaultPeriod).split("-");
+    const [y1, y2] = (yearPart || "2026/2027").split("/");
+    const yearStart = semPart === "Genap" ? Number(y2) : Number(y1);
+    const startMonth = semPart === "Genap" ? 1 : 7;
+    if (Number.isFinite(yearStart)) {
+      const startDate = new Date(yearStart, startMonth - 1, 1);
+      const endDate = new Date(yearStart, startMonth + 5, 0);
+      const cur = new Date(startDate);
+      while (cur <= endDate) {
+        const y = cur.getFullYear();
+        const m = String(cur.getMonth() + 1).padStart(2, "0");
+        const d = String(cur.getDate()).padStart(2, "0");
+        dateSet.add(`${y}-${m}-${d}`);
+        cur.setDate(cur.getDate() + 1);
+      }
+
+      // Masukkan tanggal hari ini hanya jika berada dalam rentang semester aktif/terpilih
+      const today = new Date();
+      if (today >= startDate && today <= endDate) {
+        dateSet.add(today.toISOString().slice(0, 10));
+      }
+    }
+
+    return Array.from(dateSet).sort().reverse();
+  }, [db.attendance, selectedPeriod, scopedStudentIds]);
+
+  const dashboardMonths = useMemo(() => {
+    const monthSet = new Set(
+      uniqueDatesInPeriod.map((d) => String(d || "").slice(0, 7)).filter(Boolean)
+    );
+    return Array.from(monthSet).sort().reverse();
+  }, [uniqueDatesInPeriod]);
+
+  const uniqueMonths = useMemo(() => {
+    const months = new Set(
+      db.attendance
+        .filter((a) => a.period === selectedPeriod && scopedStudentIds.has(a.studentId))
+        .map((a) => (a.date || "").slice(0, 7))
+        .filter(Boolean)
+    );
+
+    // Sertakan seluruh bulan pada semester yang dipilih (baik yang sudah berlalu maupun berjalan)
+    const [yearPart, semPart] = String(selectedPeriod || APP_CONFIG.defaultPeriod).split("-");
+    const [y1, y2] = (yearPart || "2026/2027").split("/");
+    const yearStart = semPart === "Genap" ? Number(y2) : Number(y1);
+    const startMonth = semPart === "Genap" ? 1 : 7;
+    if (Number.isFinite(yearStart)) {
+      for (let i = 0; i < 6; i++) {
+        const m = String(startMonth + i).padStart(2, "0");
+        months.add(`${yearStart}-${m}`);
+      }
+    }
+
+    return Array.from(months).sort().reverse();
+  }, [db.attendance, selectedPeriod, scopedStudentIds]);
+
+  const filteredCards = useMemo(() => {
+    const q = String(studentQuery || "").trim().toLowerCase();
+    return scopedStudents.filter((s) => {
+      if (cardClassFilter !== "Semua" && s.className !== cardClassFilter) return false;
+      if (!q) return true;
+      return (
+        String(s.name || "").toLowerCase().includes(q) ||
+        String(s.nis || "").toLowerCase().includes(q) ||
+        String(s.nisn || "").toLowerCase().includes(q) ||
+        String(s.rfid || "").toLowerCase().includes(q)
+      );
+    });
+  }, [scopedStudents, cardClassFilter, studentQuery]);
+
+  useEffect(() => {
+    setDashboardDateFilter("Semua");
+    setDashboardMonthFilter("Semua");
+  }, [selectedPeriod]);
 
   const periodAttendance = useMemo(
     () =>
       db.attendance.filter((a) => {
         if (!scopedStudentIds.has(a.studentId)) return false;
-        if (a.period !== selectedPeriod) return false;
+        if (a.period !== selectedPeriod && dashboardDateFilter === "Semua" && dashboardMonthFilter === "Semua") {
+          return false;
+        }
+        if (dashboardMonthFilter !== "Semua" && !(a.date || "").startsWith(dashboardMonthFilter)) return false;
         if (dashboardDateFilter !== "Semua" && a.date !== dashboardDateFilter) return false;
         return true;
       }),
-    [db.attendance, selectedPeriod, dashboardDateFilter, scopedStudentIds]
+    [db.attendance, selectedPeriod, dashboardDateFilter, dashboardMonthFilter, scopedStudentIds]
   );
 
   const pieScopeAttendance = useMemo(() => {
@@ -2373,30 +2457,6 @@ export default function App() {
     [filteredReportRows]
   );
 
-  const filteredCards = useMemo(() => {
-    const q = studentQuery.trim().toLowerCase();
-    return scopedStudents.filter((s) => {
-      if (cardClassFilter !== "Semua" && s.className !== cardClassFilter) return false;
-      if (!q) return true;
-      return (
-        (s.name || "").toLowerCase().includes(q) ||
-        (s.nis || "").toLowerCase().includes(q) ||
-        (s.nisn || "").toLowerCase().includes(q) ||
-        (s.rfid || "").toLowerCase().includes(q)
-      );
-    });
-  }, [scopedStudents, cardClassFilter, studentQuery]);
-
-  const uniqueMonths = useMemo(() => {
-    const [yearPart, semPart] = String(selectedPeriod || APP_CONFIG.defaultPeriod).split("-");
-    const years = (yearPart || "2026/2027").split("/");
-    const y1 = years[0] || "2026";
-    const y2 = years[1] || String(Number(y1) + 1);
-    return semPart === "Genap"
-      ? [`${y2}-01`, `${y2}-02`, `${y2}-03`, `${y2}-04`, `${y2}-05`, `${y2}-06`]
-      : [`${y1}-07`, `${y1}-08`, `${y1}-09`, `${y1}-10`, `${y1}-11`, `${y1}-12`];
-  }, [selectedPeriod]);
-
   const reportHomeroomTeacher = useMemo(() => {
     if (reportClass === "Semua") {
       return {
@@ -2519,7 +2579,7 @@ export default function App() {
   const exportReportRekapExcel = () => {
     const headers = [
       "No.", "NIS", "NISN", "Nama Siswa", "JK", "Tempat, Tanggal Lahir",
-      "Kelas", "Hadir", "Terlambat", "Sakit", "Izin", "Alfa", "% Hadir",
+      "Kelas", "Hadir", "Terlambat", "Sakit", "Izin", "Alfa", "Prosentase\nKehadiran (%)",
     ];
     const targetStudents = scopedStudents.filter(
       (s) =>
@@ -2794,7 +2854,7 @@ export default function App() {
               className="px-3 py-2 rounded-xl bg-white/10 text-xs font-medium flex items-center gap-1.5"
             >
               {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}{" "}
-              {soundEnabled ? "Suara & TTS Aktif" : "Suara Mati"}
+              {soundEnabled ? "Suara Beep Aktif" : "Suara Mati"}
             </button>
             <button
               onClick={() => {
@@ -3040,7 +3100,7 @@ export default function App() {
                 onClick={() => setKioskMode(true)}
                 className="w-full py-3.5 px-4 rounded-2xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg"
               >
-                <ScanLine className="w-5 h-5" /> Mode Kios Tap / Scan Kartu (Tanpa Login)
+                <ScanLine className="w-5 h-5" /> Mode Kios Tap / Scan Kartu
               </button>
             </div>
           </div>
@@ -3178,7 +3238,7 @@ export default function App() {
             </select>
             <button
               onClick={() => setSoundEnabled((s) => !s)}
-              title={soundEnabled ? "Suara & TTS Aktif" : "Suara Mati"}
+              title={soundEnabled ? "Suara Beep Aktif" : "Suara Mati"}
               className="p-2 rounded-xl border border-slate-200"
             >
               {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-700" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
@@ -3214,25 +3274,10 @@ export default function App() {
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-extrabold text-slate-900">Ringkasan & Diagram Lingkaran per Kategori</h2>
+                <h2 className="text-sm font-extrabold text-slate-900">Ringkasan & Diagram Lingkaran</h2>
                 <p className="text-xs text-slate-500">
                   Periode: {selectedPeriod} • Total Catatan: {periodAttendance.length}
                 </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-slate-500" />
-                <select
-                  value={dashboardDateFilter}
-                  onChange={(e) => setDashboardDateFilter(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
-                >
-                  <option value="Semua">Semua Tanggal di Periode</option>
-                  {uniqueDatesInPeriod.map((d) => (
-                    <option key={d} value={d}>
-                      {formatTanggalIndonesia(d)}
-                    </option>
-                  ))}
-                </select>
               </div>
             </div>
 
@@ -3272,36 +3317,73 @@ export default function App() {
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {chartScope === "kelas" && (
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-slate-500" />
                   <select
-                    value={chartClassFilter}
-                    onChange={(e) => setChartClassFilter(e.target.value)}
+                    value={dashboardMonthFilter}
+                    onChange={(e) => {
+                      setDashboardMonthFilter(e.target.value);
+                      setDashboardDateFilter("Semua");
+                    }}
                     className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
                   >
-                    {dynamicClasses.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
+                    <option value="Semua">Semua Bulan</option>
+                    {dashboardMonths.map((m) => (
+                      <option key={m} value={m}>
+                        {formatBulanTahunIndonesia(m)}
                       </option>
                     ))}
                   </select>
-                )}
-                {chartScope === "semester" && (
-                  <select
-                    value={chartSemesterFilter}
-                    onChange={(e) => setChartSemesterFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
-                  >
-                    <option value="Ganjil">Semester Ganjil</option>
-                    <option value="Genap">Semester Genap</option>
-                  </select>
-                )}
-                <span className="text-xs text-slate-500">
-                  Cakupan: <strong className="text-slate-800">{pieScopeLabel}</strong> ({pieScopeAttendance.length} data)
-                </span>
+                </div>
+                <select
+                  value={dashboardDateFilter}
+                  onChange={(e) => setDashboardDateFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
+                >
+                  <option value="Semua">Semua Tanggal</option>
+                  {uniqueDatesInPeriod
+                    .filter((d) => dashboardMonthFilter === "Semua" || d.startsWith(dashboardMonthFilter))
+                    .map((d) => (
+                      <option key={d} value={d}>
+                        {formatTanggalIndonesia(d)}
+                      </option>
+                    ))}
+                </select>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            {chartScope === "kelas" && (
+              <div className="flex items-center gap-2 bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
+                <span className="text-xs font-bold text-slate-600">Pilih Kelas:</span>
+                <select
+                  value={chartClassFilter}
+                  onChange={(e) => setChartClassFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
+                >
+                  {dynamicClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {chartScope === "semester" && (
+              <div className="flex items-center gap-2 bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
+                <span className="text-xs font-bold text-slate-600">Pilih Semester:</span>
+                <select
+                  value={chartSemesterFilter}
+                  onChange={(e) => setChartSemesterFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
+                >
+                  <option value="Ganjil">Ganjil</option>
+                  <option value="Genap">Genap</option>
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <CategoryDonutChart
                 title="Status Kehadiran"
                 subtitle={pieScopeLabel}
@@ -3310,44 +3392,56 @@ export default function App() {
                 variant="donut"
               />
               <CategoryDonutChart
-                title="Per Kelas / Rombel"
+                title="Kehadiran per Kelas"
                 subtitle={pieScopeLabel}
                 items={classPieItems}
                 totalRecords={pieScopeAttendance.length}
-                variant="donut"
+                variant="pie"
               />
               <CategoryDonutChart
-                title="Per Jenis Kelamin"
+                title="Berdasarkan Jenis Kelamin"
                 subtitle={pieScopeLabel}
                 items={genderPieItems}
                 totalRecords={pieScopeAttendance.length}
-                variant="pie"
+                variant="donut"
               />
               <CategoryDonutChart
                 title="Metode Absensi"
                 subtitle={pieScopeLabel}
                 items={methodPieItems}
                 totalRecords={pieScopeAttendance.length}
-                variant="donut"
+                variant="pie"
               />
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              <VerticalBarChart title="Kehadiran per Kelas" subtitle={selectedPeriod} data={classChartData} />
-              <VerticalBarChart title="Aktivitas per Bulan" subtitle="Catatan bulanan" data={monthChartData} colorClass="bg-sky-600" />
-              <VerticalBarChart title="Perbandingan Semester" subtitle="Ganjil vs Genap" data={semesterComparisonData} colorClass="bg-indigo-600" />
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <VerticalBarChart
+                title="Hadir & Terlambat per Kelas"
+                subtitle={selectedPeriod}
+                data={classChartData}
+              />
+              <VerticalBarChart
+                title="Aktivitas Bulanan"
+                subtitle="Total catatan absensi per bulan"
+                data={monthChartData}
+              />
+              <VerticalBarChart
+                title="Perbandingan Semester"
+                subtitle="Ganjil vs Genap"
+                data={semesterComparisonData}
+              />
             </div>
           </div>
         )}
 
         {activeTab === "scan" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
               <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200">
                 <button
                   type="button"
                   onClick={() => setScanMode("masuk")}
-                  className={`py-2 px-3 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 ${
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center justify-center gap-2 ${
                     scanMode === "masuk" ? "bg-emerald-700 text-white shadow" : "text-slate-600 hover:bg-white"
                   }`}
                 >
@@ -3356,7 +3450,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScanMode("pulang")}
-                  className={`py-2 px-3 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 ${
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center justify-center gap-2 ${
                     scanMode === "pulang" ? "bg-sky-700 text-white shadow" : "text-slate-600 hover:bg-white"
                   }`}
                 >
@@ -3365,16 +3459,16 @@ export default function App() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-bold text-slate-900 flex items-center gap-2">
-                  <Camera className="w-5 h-5 text-emerald-700" /> Kamera & Barcode/QR
+                <h2 className="font-bold text-sm flex items-center gap-2 text-slate-900">
+                  <Camera className="w-4 h-4 text-emerald-700" /> Pemindai Kamera Barcode / QR
                 </h2>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleSwitchFacing("environment")}
-                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 ${
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 ${
                       cameraFacing === "environment" && !selectedDeviceId
-                        ? "bg-teal-700 text-white"
+                        ? "bg-teal-600 text-white"
                         : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                     }`}
                   >
@@ -3383,234 +3477,156 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleSwitchFacing("user")}
-                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 ${
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 ${
                       cameraFacing === "user" && !selectedDeviceId
-                        ? "bg-teal-700 text-white"
+                        ? "bg-teal-600 text-white"
                         : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                     }`}
                   >
                     <SwitchCamera className="w-3.5 h-3.5" /> Depan
                   </button>
                   {!cameraActive ? (
-                    <button onClick={() => startCamera()} className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-bold">
-                      Buka Kamera
+                    <button
+                      type="button"
+                      onClick={() => startCamera()}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-bold"
+                    >
+                      Aktifkan Kamera
                     </button>
                   ) : (
                     <>
                       <button
                         type="button"
                         onClick={() => scanCurrentVideoFrame(true)}
-                        className="px-2.5 py-1.5 rounded-xl bg-sky-700 text-white text-xs font-bold"
+                        className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold"
                       >
                         Scan Frame
                       </button>
-                      <button onClick={stopCamera} className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold">
-                        Tutup
+                      <button
+                        type="button"
+                        onClick={stopCamera}
+                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                      >
+                        Matikan
                       </button>
                     </>
                   )}
-                  <label className="px-2.5 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer">
+                  <label className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold cursor-pointer">
                     Foto Kartu
                     <input type="file" accept="image/*" capture="environment" onChange={handleScanImageFile} className="hidden" />
                   </label>
                 </div>
               </div>
 
-              {cameraDevices.length > 0 && (
-                <select
-                  value={selectedDeviceId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setSelectedDeviceId(nextId);
-                    if (cameraActive) startCamera({ deviceId: nextId });
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-medium"
-                >
-                  <option value="">Otomatis ({cameraFacing === "user" ? "Kamera Depan" : "Kamera Belakang"})</option>
-                  {cameraDevices.map((d, idx) => (
-                    <option key={d.deviceId || idx} value={d.deviceId}>
-                      {d.label || `Kamera ${idx + 1}`}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <div className="aspect-video rounded-2xl bg-slate-900 overflow-hidden flex items-center justify-center relative">
+              <div className="aspect-video rounded-2xl bg-slate-950 border border-slate-300 overflow-hidden flex items-center justify-center relative">
                 <video ref={videoRef} className={`w-full h-full object-cover ${cameraActive ? "block" : "hidden"}`} muted playsInline />
                 {cameraActive && <SquareScannerOverlay />}
                 {!cameraActive && (
-                  <div className="text-center p-4 text-slate-300 text-xs">
-                    {cameraError || "Pilih kamera Belakang/Depan, lalu klik 'Buka Kamera' untuk auto-scan."}
+                  <div className="text-center p-6 space-y-2">
+                    <QrCode className="w-12 h-12 text-emerald-400/70 mx-auto" />
+                    <p className="text-sm text-slate-300">Pilih Kamera Belakang / Depan lalu klik Aktifkan Kamera.</p>
+                    {cameraError && <p className="text-xs text-amber-300">{cameraError}</p>}
                   </div>
                 )}
               </div>
 
-              {lastTapResult &&
-                (lastTapResult.ok ? (
-                  <div
-                    className={`p-3.5 rounded-xl border-2 flex items-center justify-between gap-2 ${
-                      lastTapResult.mode === "pulang"
-                        ? "bg-sky-50 border-sky-300 text-sky-950"
-                        : "bg-emerald-50 border-emerald-300 text-emerald-950"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <CheckCircle2
-                        className={`w-6 h-6 shrink-0 ${
-                          lastTapResult.mode === "pulang" ? "text-sky-600" : "text-emerald-600"
-                        }`}
-                      />
-                      <div className="min-w-0">
-                        <div
-                          className={`text-[10px] font-black uppercase ${
-                            lastTapResult.mode === "pulang" ? "text-sky-700" : "text-emerald-700"
-                          }`}
-                        >
-                          {lastTapResult.mode === "pulang" ? "SCAN PULANG" : "SCAN MASUK"}
-                        </div>
-                        <div className="text-xs font-black truncate">
-                          {lastTapResult.student.name} ({lastTapResult.student.className})
-                        </div>
-                        <div className={`text-[11px] ${lastTapResult.mode === "pulang" ? "text-sky-800" : "text-emerald-800"}`}>
-                          NISN {lastTapResult.student.nisn} • {lastTapResult.method}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className={`text-xs font-black ${lastTapResult.mode === "pulang" ? "text-sky-800" : "text-emerald-800"}`}>
-                        {lastTapResult.status}
-                      </div>
-                      <div className={`text-[11px] font-mono font-bold ${lastTapResult.mode === "pulang" ? "text-sky-700" : "text-emerald-700"}`}>
-                        {formatJam24Indonesia(lastTapResult.time)} WIB
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-center gap-2">
-                    <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
-                    <span>{lastTapResult.message}</span>
-                  </div>
-                ))}
-
-              <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 space-y-0.5">
-                <div>
-                  {cameraActive ? "Auto-scan aktif..." : "Kamera nonaktif"} • Engine: <strong>{scannerEngineLabel}</strong>
-                </div>
-                <div>
-                  Resolusi: <strong>{cameraResolution}</strong> • Frame: <strong>{framesScannedCount}</strong> ({liveFps} FPS)
-                </div>
-                <div className="truncate">
-                  Raw Terakhir: <strong>{lastRawBarcode || "-"}</strong>
-                </div>
-              </div>
               {scanGuideNote && (
-                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
                   {scanGuideNote}
                 </div>
               )}
+
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   processTapAttendance(scanInput, "RFID/QR", scanStatus);
                 }}
-                className="space-y-3"
+                className="flex flex-col sm:flex-row gap-2.5"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={scanInput}
-                    onChange={(e) => setScanInput(e.target.value)}
-                    placeholder="NISN / RFID / Nama"
-                    className="sm:col-span-2 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                  <select
-                    value={scanStatus}
-                    onChange={(e) => setScanStatus(e.target.value)}
-                    className="px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
-                  >
-                    {APP_CONFIG.statusOptions.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <input
+                  type="text"
+                  value={scanInput}
+                  onChange={(e) => setScanInput(e.target.value)}
+                  placeholder="Ketik / Scan NISN, RFID, atau nama siswa..."
+                  className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 text-sm"
+                />
+                <select
+                  value={scanStatus}
+                  onChange={(e) => setScanStatus(e.target.value)}
+                  className="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold"
+                >
+                  {APP_CONFIG.statusOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="submit"
-                  className={`w-full py-2.5 rounded-xl text-white font-bold text-sm ${
-                    scanMode === "pulang" ? "bg-sky-700 hover:bg-sky-800" : "bg-emerald-700 hover:bg-emerald-800"
+                  className={`px-5 py-2.5 rounded-xl text-white font-bold text-sm ${
+                    scanMode === "pulang" ? "bg-sky-700" : "bg-emerald-700"
                   }`}
                 >
-                  {scanMode === "pulang" ? "Catat Absensi Pulang" : "Catat Absensi Masuk"}
+                  {scanMode === "pulang" ? "Tap Pulang" : "Tap Masuk"}
                 </button>
               </form>
+
+              {lastTapResult && (
+                <div
+                  className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+                    lastTapResult.ok
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                      : "bg-rose-50 border-rose-200 text-rose-800"
+                  }`}
+                >
+                  {lastTapResult.ok ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>
+                    {lastTapResult.ok
+                      ? `${lastTapResult.student.name} (${lastTapResult.student.className}) — ${lastTapResult.status} • ${formatJam24Indonesia(lastTapResult.time)} WIB`
+                      : lastTapResult.message}
+                  </span>
+                </div>
+              )}
             </div>
 
-            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <h2 className="font-bold text-slate-900 mb-4">Rekap Siswa Hari Ini ({formatTanggalIndonesia(activeTargetDate)})</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-600 bg-slate-50">
-                      <th className="p-2">No.</th>
-                      <th className="p-2">NIS</th>
-                      <th className="p-2">NISN</th>
-                      <th className="p-2">Nama Siswa</th>
-                      <th className="p-2">JK</th>
-                      <th className="p-2">Kelas</th>
-                      <th className="p-2">Metode</th>
-                      <th className="p-2">Masuk</th>
-                      <th className="p-2">Pulang</th>
-                      <th className="p-2">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {scopedStudents.map((s, idx) => {
-                      const rec = db.attendance.find(
-                        (a) => a.period === selectedPeriod && a.date === activeTargetDate && a.studentId === s.id
-                      );
-                      const timeInVal = rec?.timeIn || rec?.time;
-                      return (
-                        <tr key={s.id}>
-                          <td className="p-2">{idx + 1}</td>
-                          <td className="p-2">{s.nis}</td>
-                          <td className="p-2">{s.nisn}</td>
-                          <td className="p-2 font-semibold">{s.name}</td>
-                          <td className="p-2">{s.gender}</td>
-                          <td className="p-2">{s.className}</td>
-                          <td className="p-2">{rec?.method || "-"}</td>
-                          <td className="p-2 font-mono">
-                            {timeInVal && timeInVal !== "-" ? `${formatJam24Indonesia(timeInVal)} WIB` : "-"}
-                          </td>
-                          <td className="p-2 font-mono">
-                            {rec?.timeOut && rec.timeOut !== "-" ? `${formatJam24Indonesia(rec.timeOut)} WIB` : "-"}
-                          </td>
-                          <td className="p-2">
-                            {rec ? (
-                              <select
-                                value={rec.status}
-                                onChange={(e) => updateAttendanceStatus(rec.id, e.target.value)}
-                                className={`px-2 py-1 rounded-lg border text-[11px] font-bold ${
-                                  STATUS_STYLE[rec.status] || "bg-slate-100"
-                                }`}
-                              >
-                                {APP_CONFIG.statusOptions.map((st) => (
-                                  <option key={st} value={st}>
-                                    {st}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <span className="inline-block px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold">
-                                Belum Scan/Tap
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-extrabold text-slate-900">Riwayat Absensi Terbaru</h3>
+                <span className="text-[11px] font-bold text-slate-500">{selectedPeriod}</span>
+              </div>
+              <div className="overflow-y-auto max-h-[520px] space-y-2 pr-1">
+                {db.attendance
+                  .filter((a) => scopedStudentIds.has(a.studentId) && a.period === selectedPeriod)
+                  .slice(0, 40)
+                  .map((a) => {
+                    const student = scopedStudents.find((s) => s.id === a.studentId);
+                    if (!student) return null;
+                    return (
+                      <div key={a.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">{student.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {student.className} • {formatTanggalIndonesia(a.date)} • Masuk: {a.timeIn || "-"} • Pulang: {a.timeOut || "-"}
+                          </div>
+                        </div>
+                        <select
+                          value={a.status}
+                          onChange={(e) => updateAttendanceStatus(a.id, e.target.value)}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-bold ${STATUS_STYLE[a.status] || "bg-slate-100 text-slate-700"}`}
+                        >
+                          {APP_CONFIG.statusOptions.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
               </div>
             </div>
           </div>
@@ -3618,48 +3634,33 @@ export default function App() {
 
         {activeTab === "report" && (
           <div className="space-y-5">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm print:hidden space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex flex-wrap gap-2">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 print:hidden">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex rounded-xl bg-slate-100 p-1">
                   <button
                     type="button"
                     onClick={() => setReportSubView("rekap")}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold ${
-                      reportSubView === "rekap" ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-700"
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                      reportSubView === "rekap" ? "bg-emerald-700 text-white" : "text-slate-600"
                     }`}
                   >
-                    Rekapitulasi Kehadiran
+                    Tabel Rekapitulasi
                   </button>
                   <button
                     type="button"
                     onClick={() => setReportSubView("grafik")}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold ${
-                      reportSubView === "grafik" ? "bg-indigo-700 text-white" : "bg-slate-100 text-slate-700"
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                      reportSubView === "grafik" ? "bg-emerald-700 text-white" : "text-slate-600"
                     }`}
                   >
                     Grafik Kehadiran
                   </button>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={reportSubView === "grafik" ? exportReportChartExcel : exportReportRekapExcel}
-                    className="px-3 py-2 rounded-xl bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <FileSpreadsheet className="w-4 h-4" />
-                    {reportSubView === "grafik" ? "Ekspor Excel Grafik" : "Ekspor Excel Rekap"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => triggerPrint(reportSubView === "grafik" ? "report_chart" : "report")}
-                    className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold flex items-center gap-2"
-                  >
-                    <Printer className="w-4 h-4" /> Cetak Kehadiran
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <select value={reportClass} onChange={(e) => setReportClass(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-xs">
+                <select
+                  value={reportClass}
+                  onChange={(e) => setReportClass(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
+                >
                   <option value="Semua">Semua Kelas</option>
                   {dynamicClasses.map((c) => (
                     <option key={c} value={c}>
@@ -3667,26 +3668,73 @@ export default function App() {
                     </option>
                   ))}
                 </select>
-                <select value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-xs">
-                  <option value="Semua">Semua Bulan ({selectedPeriod})</option>
+                <select
+                  value={reportMonth}
+                  onChange={(e) => setReportMonth(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
+                >
+                  <option value="Semua">Semua Bulan</option>
                   {uniqueMonths.map((m) => (
                     <option key={m} value={m}>
                       {formatBulanTahunIndonesia(m)}
                     </option>
                   ))}
                 </select>
-                <select value={reportStudentId} onChange={(e) => setReportStudentId(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-xs">
+                <select
+                  value={reportStudentId}
+                  onChange={(e) => setReportStudentId(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold max-w-[180px]"
+                >
                   <option value="Semua">Semua Siswa</option>
-                  {scopedStudents.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.className})
-                    </option>
-                  ))}
+                  {scopedStudents
+                    .filter((s) => reportClass === "Semua" || s.className === reportClass)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
                 </select>
-                <select value={printOrientation} onChange={(e) => setPrintOrientation(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-xs">
+                <select
+                  value={printOrientation}
+                  onChange={(e) => setPrintOrientation(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold"
+                >
                   <option value="portrait">A4 Portrait</option>
                   <option value="landscape">A4 Landscape</option>
                 </select>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={reportSubView === "rekap" ? exportReportRekapExcel : exportReportChartExcel}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <FileSpreadsheet className="w-4 h-4" /> Ekspor Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportSubView("rekap");
+                    setReportMonth("Semua");
+                    setReportStudentId("Semua");
+                    if (reportClass === "Semua" && dynamicClasses.length > 0) {
+                      showToast("Menyiapkan cetak rekap per semester untuk semua kelas.", "info");
+                    } else {
+                      showToast(`Menyiapkan cetak rekap per semester untuk ${reportClass}.`, "info");
+                    }
+                    setTimeout(() => triggerPrint("report"), 150);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" /> Cetak Per Semester
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerPrint("report")}
+                  className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" /> Cetak PDF / Print
+                </button>
               </div>
             </div>
 
@@ -3715,24 +3763,50 @@ export default function App() {
                 </div>
               </div>
 
+              {(() => {
+                const [yearPart, semPart] = String(selectedPeriod || APP_CONFIG.defaultPeriod).split("-");
+                const isSemesterMode = reportMonth === "Semua";
+                const monthLabel = isSemesterMode ? "" : formatBulanTahunIndonesia(reportMonth);
+                const classLabel = reportClass === "Semua" ? "Semua Kelas" : reportClass;
+                return (
+                  <div className="text-center mb-4 space-y-0.5 text-slate-900">
+                    <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wide">
+                      {reportSubView === "rekap"
+                        ? "Rekapitulasi Kehadiran Siswa"
+                        : "Rekapitulasi Grafik Kehadiran Siswa"}
+                    </h2>
+                    <div className="text-xs font-bold uppercase">{db.school.name}</div>
+                    <div className="text-[11px] font-semibold text-slate-700">
+                      Kelas: {classLabel}
+                      {!isSemesterMode && <> • Bulan: {monthLabel}</>} • Semester: {semPart || "-"} • Tahun Ajaran:{" "}
+                      {yearPart || "-"}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {reportSubView === "rekap" ? (
                 <div className="overflow-x-auto mb-6">
                   <table className="w-full text-left border-collapse text-[11px] border border-slate-800">
                     <thead>
                       <tr className="bg-slate-100 text-slate-900">
-                        <th className="border border-slate-800 p-1.5">No.</th>
-                        <th className="border border-slate-800 p-1.5">NIS</th>
-                        <th className="border border-slate-800 p-1.5">NISN</th>
-                        <th className="border border-slate-800 p-1.5">Nama Siswa</th>
-                        <th className="border border-slate-800 p-1.5">JK</th>
-                        <th className="border border-slate-800 p-1.5">TTL</th>
-                        <th className="border border-slate-800 p-1.5">Kelas</th>
+                        <th className="border border-slate-800 p-1.5 text-center">No.</th>
+                        <th className="border border-slate-800 p-1.5 text-center">NIS</th>
+                        <th className="border border-slate-800 p-1.5 text-center">NISN</th>
+                        <th className="border border-slate-800 p-1.5 text-center">Nama Siswa</th>
+                        <th className="border border-slate-800 p-1.5 text-center">JK</th>
+                        <th className="border border-slate-800 p-1.5 text-center">Tempat, Tanggal Lahir</th>
+                        <th className="border border-slate-800 p-1.5 text-center">Kelas</th>
                         <th className="border border-slate-800 p-1.5 text-center">H</th>
                         <th className="border border-slate-800 p-1.5 text-center">T</th>
                         <th className="border border-slate-800 p-1.5 text-center">S</th>
                         <th className="border border-slate-800 p-1.5 text-center">I</th>
                         <th className="border border-slate-800 p-1.5 text-center">A</th>
-                        <th className="border border-slate-800 p-1.5 text-center">%</th>
+                        <th className="border border-slate-800 p-1.5 text-center leading-tight">
+                          Prosentase
+                          <br />
+                          Kehadiran (%)
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3753,15 +3827,15 @@ export default function App() {
                           const pct = tot > 0 ? (((h + t) / tot) * 100).toFixed(1) : "0.0";
                           return (
                             <tr key={s.id}>
-                              <td className="border border-slate-800 p-1.5">{idx + 1}</td>
-                              <td className="border border-slate-800 p-1.5">{s.nis}</td>
-                              <td className="border border-slate-800 p-1.5">{s.nisn}</td>
+                              <td className="border border-slate-800 p-1.5 text-center">{idx + 1}</td>
+                              <td className="border border-slate-800 p-1.5 text-center">{s.nis}</td>
+                              <td className="border border-slate-800 p-1.5 text-center">{s.nisn}</td>
                               <td className="border border-slate-800 p-1.5 font-semibold">{s.name}</td>
-                              <td className="border border-slate-800 p-1.5">{s.gender}</td>
-                              <td className="border border-slate-800 p-1.5">
+                              <td className="border border-slate-800 p-1.5 text-center">{s.gender}</td>
+                              <td className="border border-slate-800 p-1.5 text-center">
                                 {formatTempatTanggalLahir(s.birthPlace, s.birthDate)}
                               </td>
-                              <td className="border border-slate-800 p-1.5">{s.className}</td>
+                              <td className="border border-slate-800 p-1.5 text-center">{s.className}</td>
                               <td className="border border-slate-800 p-1.5 text-center">{h}</td>
                               <td className="border border-slate-800 p-1.5 text-center">{t}</td>
                               <td className="border border-slate-800 p-1.5 text-center">{sk}</td>
@@ -3853,62 +3927,269 @@ export default function App() {
                 const chunk = filteredCards.slice(sheetIdx * 9, sheetIdx * 9 + 9);
                 return (
                   <React.Fragment key={sheetIdx}>
+                    {/* HALAMAN DEPAN KARTU SISWA (MODEL MODERN BIRU GEOMETRIS) */}
                     <div className="a4-card-sheet grid grid-cols-2 sm:grid-cols-3 gap-3 bg-white p-4 rounded-2xl border border-slate-200">
                       {chunk.map((s) => (
                         <div
                           key={`front-${s.id}`}
-                          className="w-full max-w-[54mm] mx-auto aspect-[54/85.6] rounded-[10px] border border-slate-800 overflow-hidden flex flex-col justify-between bg-white"
+                          className="relative mx-auto rounded-[10px] border border-slate-300 shadow-sm overflow-hidden flex flex-col justify-between bg-white"
+                          style={{
+                            width: "54mm",
+                            height: "86mm",
+                            fontFamily: "'Roboto', 'Open Sans', sans-serif",
+                          }}
                         >
-                          <div className="bg-emerald-800 text-white px-2 py-1 text-center">
-                            <div className="text-[7px] font-bold uppercase text-emerald-200 leading-none">Kartu Pelajar</div>
-                            <div className="text-[7px] font-extrabold uppercase leading-tight mt-0.5 break-words">
-                              {db.school.name}
-                            </div>
-                          </div>
-                          <div className="p-1.5 flex flex-col items-center text-center flex-1 justify-evenly gap-1">
-                            {s.photo ? (
-                              <img src={s.photo} alt={s.name} className="w-11 h-14 object-cover rounded-md border border-slate-300" />
-                            ) : (
-                              <div className="w-11 h-14 rounded-md bg-slate-100 border border-slate-300 flex items-center justify-center text-[9px] font-black text-slate-500">
-                                3x4
+                          {/* Aksen Geometris Biru Latar Belakang */}
+                          <svg
+                            viewBox="0 0 216 344"
+                            className="absolute inset-0 w-full h-full pointer-events-none"
+                            preserveAspectRatio="none"
+                          >
+                            {/* Strip Atas Biru */}
+                            <polygon points="0,0 216,0 216,10 0,10" fill="#1d4ed8" />
+                            <polygon points="0,0 135,0 118,10 0,10" fill="#0f2f6b" />
+                            {/* Diagonal Kiri */}
+                            <polygon points="0,85 78,125 0,165" fill="#1e3a8a" opacity="0.92" />
+                            <polygon points="0,112 64,136 0,158" fill="#0284c7" opacity="0.75" />
+                            <polygon points="0,76 86,120 82,126 0,84" fill="#38bdf8" opacity="0.9" />
+                            {/* Diagonal Kanan */}
+                            <polygon points="216,74 142,102 216,136" fill="#0284c7" opacity="0.92" />
+                            <polygon points="216,86 150,112 216,144" fill="#0f2f6b" opacity="0.88" />
+                            <polygon points="216,66 138,96 141,102 216,73" fill="#7dd3fc" opacity="0.9" />
+                            {/* Diagonal Bawah Halus */}
+                            <polygon points="0,248 68,286 0,322" fill="#e0f2fe" opacity="0.8" />
+                            <polygon points="216,242 152,272 216,304" fill="#0284c7" opacity="0.85" />
+                            {/* Footer Geometris Biru */}
+                            <polygon points="0,298 92,344 0,344" fill="#0f2f6b" />
+                            <polygon points="216,268 104,344 216,344" fill="#0284c7" opacity="0.92" />
+                            <polygon points="216,290 136,344 216,344" fill="#0f2f6b" opacity="0.92" />
+                          </svg>
+
+                          {/* Konten Depan Kartu (Safe Zone 3.5 mm) */}
+                          <div
+                            className="relative z-10 flex flex-col justify-between h-full"
+                            style={{ padding: "3.5mm" }}
+                          >
+                            {/* Header: Logo Sekolah di Kiri (tanpa bingkai lingkaran) & Nama Sekolah 2 Baris di Sebelahnya */}
+                            <div className="flex items-center text-left w-full" style={{ gap: "2mm" }}>
+                              <div
+                                className="flex items-center justify-center shrink-0 overflow-hidden"
+                                style={{ width: "10.5mm", height: "10.5mm" }}
+                              >
+                                {db.school.schoolLogo ? (
+                                  <img
+                                    src={db.school.schoolLogo}
+                                    alt={db.school.name}
+                                    className="w-full h-full object-contain"
+                                  />
+                                ) : (
+                                  <School className="w-8 h-8 text-blue-900" />
+                                )}
                               </div>
-                            )}
-                            <div className="w-full leading-tight">
-                              <div className="text-[8.5px] font-extrabold truncate">{s.name}</div>
-                              <div className="text-[7px] text-slate-700 font-semibold">NISN: {s.nisn}</div>
-                              <div className="text-[6.8px] text-slate-600 truncate">
-                                {formatTempatTanggalLahir(s.birthPlace, s.birthDate)}
+                              <div className="flex-1 min-w-0 leading-tight">
+                                <div
+                                  className="uppercase tracking-tight break-words"
+                                  style={{
+                                    fontFamily: "'Montserrat', 'Roboto', sans-serif",
+                                    fontWeight: 800,
+                                    fontSize: "6.8pt",
+                                    lineHeight: 1.08,
+                                    color: "#1A2E5A",
+                                  }}
+                                >
+                                  {db.school.name}
+                                </div>
+                                <div
+                                  className="uppercase tracking-tight mt-0.5 whitespace-nowrap"
+                                  style={{
+                                    fontFamily: "'Roboto', 'Open Sans', sans-serif",
+                                    fontWeight: 500,
+                                    fontSize: "4.2pt",
+                                    lineHeight: 1.1,
+                                    color: "#4A4A4A",
+                                  }}
+                                >
+                                  Kartu Pelajar &amp; Absensi Digital
+                                </div>
                               </div>
                             </div>
-                            <div className="p-1.5 rounded-md bg-white border-2 border-slate-900">
-                              <QrCodeSvg value={String(s.nisn || s.rfid || s.id).trim()} size={64} />
+
+                            {/* Foto Siswa (± 2,2 × 2,8 cm, rasio 3:4) */}
+                            <div className="flex justify-center">
+                              <div
+                                className="rounded-lg border-2 border-white shadow-md overflow-hidden bg-slate-100 flex items-center justify-center"
+                                style={{ width: "22mm", height: "28mm" }}
+                              >
+                                {s.photo ? (
+                                  <img src={s.photo} alt={s.name} className="w-full h-full object-cover" />
+                                ) : (
+                                  <span className="text-[8px] font-black text-slate-400">3x4</span>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                          <div className="bg-slate-100 px-1 py-0.5 text-[5.8px] text-center font-semibold text-slate-700 border-t border-slate-300 leading-tight">
-                            Berlaku selama menjadi siswa di {db.school.name}
+
+                            {/* Identitas Siswa */}
+                            <div className="text-center leading-tight px-0.5">
+                              <div
+                                className="uppercase truncate"
+                                style={{
+                                  fontFamily: "'Montserrat', 'Roboto', sans-serif",
+                                  fontWeight: 700,
+                                  fontSize: "10pt",
+                                  lineHeight: 1.1,
+                                  color: "#1A2E5A",
+                                }}
+                              >
+                                {s.name}
+                              </div>
+                              <div
+                                className="mt-0.5"
+                                style={{
+                                  fontFamily: "'Roboto', 'Open Sans', sans-serif",
+                                  fontWeight: 500,
+                                  fontSize: "7pt",
+                                  lineHeight: 1.15,
+                                  color: "#222222",
+                                }}
+                              >
+                                NISN: {s.nisn}
+                              </div>
+                              <div
+                                className="truncate"
+                                style={{
+                                  fontFamily: "'Roboto', 'Open Sans', sans-serif",
+                                  fontWeight: 400,
+                                  fontSize: "7pt",
+                                  lineHeight: 1.15,
+                                  color: "#222222",
+                                }}
+                              >
+                                TTL: {formatTempatTanggalLahir(s.birthPlace, s.birthDate)}
+                              </div>
+                            </div>
+
+                            {/* Kotak QR Code (± 1,8 × 1,8 cm + zona tenang putih ± 2 mm) */}
+                            <div className="flex justify-center">
+                              <div
+                                className="bg-white rounded-md border border-blue-900/80 shadow-sm flex flex-col items-center"
+                                style={{ padding: "2mm" }}
+                              >
+                                <div style={{ width: "18mm", height: "18mm" }} className="flex items-center justify-center">
+                                  <QrCodeSvg value={String(s.nisn || s.rfid || s.id).trim()} size={68} />
+                                </div>
+                              </div>
+                            </div>
                           </div>
                         </div>
                       ))}
                     </div>
+
+                    {/* HALAMAN BELAKANG KARTU SISWA (TATA TERTIB + WATERMARK LOGO SEKOLAH) */}
                     <div className="a4-card-sheet grid grid-cols-2 sm:grid-cols-3 gap-3 bg-white p-4 rounded-2xl border border-slate-200">
                       {chunk.map((s) => (
                         <div
                           key={`back-${s.id}`}
-                          className="w-full max-w-[54mm] mx-auto aspect-[54/85.6] rounded-[10px] border border-slate-800 overflow-hidden flex flex-col justify-between bg-slate-50"
+                          className="relative mx-auto rounded-[10px] border border-slate-300 shadow-sm overflow-hidden flex flex-col justify-between bg-white"
+                          style={{
+                            width: "54mm",
+                            height: "86mm",
+                            fontFamily: "'Roboto', 'Open Sans', sans-serif",
+                          }}
                         >
-                          <div className="bg-slate-900 text-white px-2 py-1.5 text-center">
-                            <div className="text-[8px] font-extrabold uppercase text-emerald-300">Tata Tertib</div>
+                          {/* Aksen Geometris Halus Belakang */}
+                          <svg
+                            viewBox="0 0 216 344"
+                            className="absolute inset-0 w-full h-full pointer-events-none"
+                            preserveAspectRatio="none"
+                          >
+                            <rect x="0" y="0" width="216" height="10" fill="#e0f2fe" opacity="0.6" />
+                            <polygon points="0,235 58,272 0,310" fill="#e0f2fe" opacity="0.7" />
+                            <polygon points="216,180 175,215 216,250" fill="#f0f9ff" opacity="0.9" />
+                            <rect x="0" y="336" width="216" height="8" fill="#0284c7" />
+                          </svg>
+
+                          {/* Watermark Logo Sekolah */}
+                          {db.school.schoolLogo && (
+                            <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
+                              <img
+                                src={db.school.schoolLogo}
+                                alt=""
+                                className="w-24 h-24 object-contain opacity-[0.08]"
+                              />
+                            </div>
+                          )}
+
+                          {/* Header Banner Tata Tertib */}
+                          <div className="relative z-10" style={{ paddingTop: "3mm" }}>
+                            <div className="bg-gradient-to-r from-blue-900 via-sky-700 to-blue-800 text-white py-1.5 px-2 text-center shadow-sm border-y-2 border-sky-300/70">
+                              <div
+                                className="uppercase tracking-wider"
+                                style={{
+                                  fontFamily: "'Montserrat', 'Roboto', sans-serif",
+                                  fontWeight: 700,
+                                  fontSize: "10pt",
+                                  lineHeight: 1.1,
+                                  color: "#FFFFFF",
+                                }}
+                              >
+                                Tata Tertib Siswa
+                              </div>
+                            </div>
                           </div>
-                          <div className="p-2 flex flex-col justify-center flex-1">
-                            <ol className="list-decimal list-inside space-y-1 text-[6.8px] text-slate-800 leading-snug font-medium">
-                              <li>Membawa kartu ini setiap hari ke sekolah.</li>
-                              <li>Datang tepat waktu sebelum jam masuk ({formatJam24Indonesia(db.school.schoolStart)} WIB).</li>
-                              <li>Menjaga kebersihan dan sopan santun.</li>
-                              <li>Kartu tidak boleh dipindahtangankan.</li>
+
+                          {/* Daftar Tata Tertib (Safe Zone 3.5 mm) */}
+                          <div
+                            className="relative z-10 flex-1 flex flex-col justify-center"
+                            style={{ padding: "3mm 3.5mm" }}
+                          >
+                            <ol
+                              className="list-decimal list-outside pl-3 space-y-1.5"
+                              style={{
+                                fontFamily: "'Roboto', 'Open Sans', sans-serif",
+                                fontWeight: 400,
+                                fontSize: "6.5pt",
+                                lineHeight: 1.25,
+                                color: "#222222",
+                              }}
+                            >
+                              <li>
+                                Siswa wajib hadir di sekolah sebelum bel masuk berbunyi (
+                                {formatJam24Indonesia(db.school.schoolStart)} WIB).
+                              </li>
+                              <li>
+                                Wajib melakukan scan QR Code pada kartu saat datang dan pulang sekolah.
+                              </li>
+                              <li>
+                                Mengenakan seragam sekolah lengkap dan rapi sesuai jadwal yang berlaku.
+                              </li>
+                              <li>
+                                Menjaga ketertiban, kebersihan, dan nama baik {db.school.name} di dalam maupun luar lingkungan sekolah.
+                              </li>
+                              <li>
+                                Kartu ini milik sekolah; jika menemukan harap kembalikan ke pihak sekolah.
+                              </li>
                             </ol>
                           </div>
-                          <div className="bg-emerald-50 px-1.5 py-1 text-[6.8px] text-center font-semibold text-emerald-900 border-t border-slate-300">
-                            Kembalikan ke {db.school.name}
+
+                          {/* Catatan Bawah */}
+                          <div
+                            className="relative z-10 text-center border-t border-slate-200/80 bg-white/70"
+                            style={{ padding: "2mm 3.5mm 3.5mm 3.5mm" }}
+                          >
+                            <div
+                              style={{
+                                fontFamily: "'Roboto', 'Open Sans', sans-serif",
+                                fontWeight: 500,
+                                fontStyle: "italic",
+                                fontSize: "5.5pt",
+                                lineHeight: 1.2,
+                                color: "#333333",
+                              }}
+                            >
+                              Kartu ini berlaku selama masih menjadi siswa di
+                              <br />
+                              {db.school.name}.
+                            </div>
                           </div>
                         </div>
                       ))}
@@ -3954,9 +4235,21 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setDb((prev) => ({ ...prev, school: schoolDraft }));
+                        const operatorName = String(schoolDraft.operator || "").trim();
+                        setDb((prev) => ({
+                          ...prev,
+                          school: schoolDraft,
+                          users: operatorName
+                            ? prev.users.map((u) =>
+                                u.role === "admin" ? { ...u, name: operatorName } : u
+                              )
+                            : prev.users,
+                        }));
+                        if (operatorName && currentUser?.role === "admin") {
+                          setCurrentUser((prev) => ({ ...prev, name: operatorName }));
+                        }
                         setSchoolEditMode(false);
-                        showToast("Profil disimpan.", "success");
+                        showToast("Profil disimpan & nama Operator Sekolah disinkronkan.", "success");
                       }}
                       className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-bold"
                     >
@@ -3982,8 +4275,8 @@ export default function App() {
                     ["Alamat", "address"],
                     ["Kepala Sekolah", "principal"],
                     ["NIP Kepala Sekolah", "principalNip"],
-                    ["Operator", "operator"],
-                    ["Batas Terlambat (24 Jam)", "lateThreshold"],
+                    ["Operator Sekolah", "operator"],
+                    ["Batas Terlambat", "lateThreshold"],
                   ].map(([label, key]) => (
                     <div key={key}>
                       <label className="block text-xs font-bold text-slate-700 mb-1">{label}</label>
@@ -4647,6 +4940,7 @@ export default function App() {
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50">
                         <th className="p-2">No.</th>
+                        <th className="p-2">Foto</th>
                         <th className="p-2">NIS</th>
                         <th className="p-2">NISN</th>
                         <th className="p-2">Nama</th>
@@ -4660,6 +4954,58 @@ export default function App() {
                       {scopedStudents.map((s, idx) => (
                         <tr key={s.id}>
                           <td className="p-2">{idx + 1}</td>
+                          <td className="p-2">
+                            <div className="flex items-center gap-2">
+                              <div className="w-9 h-12 rounded-md border border-slate-200 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                                {s.photo ? (
+                                  <img src={s.photo} alt={s.name} className="w-full h-full object-cover" />
+                                ) : (
+                                  <span className="text-[9px] font-bold text-slate-400">3x4</span>
+                                )}
+                              </div>
+                              <div className="flex flex-col gap-1">
+                                <label className="px-2 py-1 rounded bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 cursor-pointer text-[10px] font-bold text-center whitespace-nowrap">
+                                  {s.photo ? "Ganti" : "Upload"}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+                                      readFileAsDataUrl(file, (url) => {
+                                        setDb((prev) => ({
+                                          ...prev,
+                                          students: prev.students.map((x) =>
+                                            x.id === s.id ? { ...x, photo: url } : x
+                                          ),
+                                        }));
+                                        showToast(`Foto ${s.name} berhasil diunggah.`, "success");
+                                      });
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+                                {s.photo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDb((prev) => ({
+                                        ...prev,
+                                        students: prev.students.map((x) =>
+                                          x.id === s.id ? { ...x, photo: "" } : x
+                                        ),
+                                      }));
+                                      showToast(`Foto ${s.name} dihapus.`, "info");
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold"
+                                  >
+                                    Hapus
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </td>
                           <td className="p-2">{s.nis}</td>
                           <td className="p-2">{s.nisn}</td>
                           <td className="p-2 font-semibold">{s.name}</td>
